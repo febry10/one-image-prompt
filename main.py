@@ -74,7 +74,9 @@ def build_entry(subject=None):
     prompt = PROMPT
     if subject:
         prompt = prompt.replace("[subject]", subject)
-    return prompt + "\n" + DETAIL
+    # Strip defensively: a trailing newline would count against the
+    # 140-character gate and break the exactly-two-lines rule.
+    return (prompt + "\n" + DETAIL).rstrip("\n")
 
 
 def validate(text):
@@ -96,9 +98,21 @@ def validate(text):
     elif len(lines[0]) > MAX_TOTAL_CHARS:
         problems.append("prompt line is over 140 characters")
     lowered = text.lower()
-    for word in BANNED_WORDS:
-        if word in lowered:
-            problems.append("banned generic word present: %r" % word)
+    # Check banned words per line, so a violation is pinned to the line
+    # that carries it instead of blamed on the entry as a whole.
+    for index, line in enumerate(lines):
+        for word in BANNED_WORDS:
+            if word in line.lower():
+                problems.append(
+                    "banned generic word on line %d: %r" % (index + 1, word)
+                )
+    # The detail line must name the same concrete detail the prompt
+    # forces ("dust motes"); a detail line about anything else would
+    # mean the prompt and the detail disagree with each other.
+    if len(lines) == 2 and "dust motes" not in lines[1].lower():
+        problems.append(
+            "detail line must name the concrete detail the prompt forces"
+        )
     return problems
 
 
